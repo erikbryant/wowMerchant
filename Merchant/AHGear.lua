@@ -8,18 +8,26 @@
 -- The client ignores a search for an item that it has not loaded yet, and sometimes a search is
 -- lost. So, load each item before searching for it, and repeat any search that has no reply.
 
-local TICK = 0.1          -- Seconds between checks for whether the AH is ready
-local RESEND_AFTER = 20   -- Number of ticks to wait for a reply before repeating a search
+local TICK = 0.1          -- Seconds between checks for whether there is something to do
+local RESEND_AFTER = 3    -- Number of ticks to wait for a reply before repeating a search
+local MORE_AFTER = 20     -- Number of ticks to wait for more results before repeating a search
 local GIVE_UP_AFTER = 100 -- Number of ticks to spend on an item
 
 local FavoritesCreated = {} -- By item level, etc. so that there is only one of each
 local ItemIDs = {}          -- Each item to search for
 local ItemIDsIndex = 1      -- The item we are searching for
 local MaxPrices = {}        -- The most to pay, by item ID and level
+local MaxPricesAny = {}     -- The most to pay for any level, by item ID
 local NoReply = 0           -- Number of searches that the AH did not reply to
 local Scan = nil            -- The current scan, or nil if there is none
-local SentTicks = nil       -- Number of ticks since the search was sent, or nil if it was not
 local Ticks = 0             -- Number of ticks spent on this item
+local Wait = 0              -- Number of ticks until it is time to send a search
+
+-- Statistics, to explain why a scan is slow
+local NotLoaded = 0         -- Number of ticks that the item was not loaded
+local NotReady = 0          -- Number of searches sent when the AH said it was not ready
+local Searches = 0          -- Number of searches sent
+local StartTime = 0
 
 -- Key returns what the 'wow' app and the AH both know about an item
 local function Key(itemID, itemLevel)
@@ -31,15 +39,21 @@ local function Load()
     ItemIDs = {}
     ItemIDsIndex = 1
     MaxPrices = {}
+    MaxPricesAny = {}
     NoReply = 0
-    SentTicks = nil
     Ticks = 0
+    Wait = 0
+    NotLoaded = 0
+    NotReady = 0
+    Searches = 0
+    StartTime = GetTime()
 
     local gear = ArbitrageCache.Gear and ArbitrageCache.Gear[GetRealmName()] or {}
     local seen = {}
     for _, item in ipairs(gear) do
         local itemID, itemLevel, maxPrice = unpack(item)
         MaxPrices[Key(itemID, itemLevel)] = maxPrice
+        MaxPricesAny[itemID] = math.max(MaxPricesAny[itemID] or 0, maxPrice)
         if not seen[itemID] then
             seen[itemID] = true
             table.insert(ItemIDs, itemID)
@@ -51,6 +65,11 @@ end
 
 -- Send searches the AH for every version of an item
 local function Send(itemKey)
+    Searches = Searches + 1
+    if not C_AuctionHouse.IsThrottledMessageSystemReady() then
+        NotReady = NotReady + 1
+    end
+
     local sorts = {
         {sortOrder = Enum.AuctionHouseSortOrder.Buyout, reverseSort = false},
     }
@@ -60,8 +79,8 @@ end
 -- NextItem moves on to the next item
 local function NextItem()
     ItemIDsIndex = ItemIDsIndex + 1
-    SentTicks = nil
     Ticks = 0
+    Wait = 0
 end
 
 -- CheckResults adds each bargain in the search results to the favorites
@@ -89,6 +108,8 @@ local function Finish()
     end
     MerchUtil.PrettyPrint("...done scanning for gear. Favorites added:", found, " No reply:", NoReply)
 
+    MerchUtil.PrettyPrint("  Seconds:", math.floor(GetTime() - StartTime), " Searches:", Searches, " Not ready:", NotReady, " Not loaded:", NotLoaded)
+
     local onDone = Scan.onDone
     Scan = nil
     onDone()
@@ -109,16 +130,16 @@ local function Next(scan)
     local itemKey = C_AuctionHouse.MakeItemKey(ItemIDs[ItemIDsIndex])
     local isLoaded = C_AuctionHouse.GetItemKeyInfo(itemKey) ~= nil
 
-    if Ticks >= GIVE_UP_AFTER then
+    Ticks = Ticks + 1
+    if Ticks > GIVE_UP_AFTER then
         NoReply = NoReply + 1
         NextItem()
     elseif not isLoaded then
-        Ticks = Ticks + 1
-    elseif SentTicks ~= nil and SentTicks < RESEND_AFTER then
-        Ticks = Ticks + 1
-        SentTicks = SentTicks + 1
-    elseif C_AuctionHouse.IsThrottledMessageSystemReady() then
-        SentTicks = 0
+        NotLoaded = NotLoaded + 1
+    elseif Wait > 0 then
+        Wait = Wait - 1
+    else
+        Wait = RESEND_AFTER - 1
         Send(itemKey)
     end
 
@@ -148,23 +169,40 @@ local function Start(onDone)
     Next(Scan)
 end
 
+-- NeedMore returns true if results that are not here yet might have a bargain
+local function NeedMore(itemKey, count)
+    if C_AuctionHouse.HasFullItemSearchResults(itemKey) then
+        return false
+    end
+
+    -- Lowest price first, so if the last one costs too much then so do the rest
+    local last = C_AuctionHouse.GetItemSearchResultInfo(itemKey, count)
+    return last == nil or last.buyoutAmount == nil or last.buyoutAmount <= MaxPricesAny[itemKey.itemID]
+end
+
 -- OnResults handles the reply to a search
 local function OnResults(itemKey)
-    if Scan == nil or SentTicks == nil or itemKey.itemID ~= ItemIDs[ItemIDsIndex] then
+    if Scan == nil or itemKey.itemID ~= ItemIDs[ItemIDsIndex] then
         -- This is not the reply we are waiting for
+        return
+    end
+
+    local count = C_AuctionHouse.GetNumItemSearchResults(itemKey)
+    local isFull = C_AuctionHouse.HasFullItemSearchResults(itemKey)
+    if not C_AuctionHouse.HasSearchResults(itemKey) or (count == 0 and not isFull) then
+        -- The client does not really have the results. Repeat the search right away.
+        Wait = 0
         return
     end
 
     CheckResults(itemKey)
 
-    if C_AuctionHouse.HasSearchResults(itemKey) and C_AuctionHouse.HasFullItemSearchResults(itemKey) then
-        NextItem()
-    elseif C_AuctionHouse.GetNumItemSearchResults(itemKey) > 0 then
-        -- There are more results
-        SentTicks = 0
+    if NeedMore(itemKey, count) then
+        Wait = MORE_AFTER
         C_AuctionHouse.RequestMoreItemSearchResults(itemKey)
+    else
+        NextItem()
     end
-    -- Otherwise the client does not really have the results. Next will repeat the search.
 end
 
 -- Dispatch an incoming event
