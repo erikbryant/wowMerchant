@@ -32,10 +32,10 @@ Both lists are by realm. The addon looks for only what was for sale on the curre
 
 ## UnknownItems.lua
 
-This lists the exact versions of weapons and armor for which the 'wow' app needs to know the vendor price. To look them up:
+This lists the exact versions of weapons and armor for which the 'wow' app needs to know the vendor price. This is how they get looked up:
 
-1. Type `/merch appraise`
-2. Type `/reload` (or log out) so that the WoW client saves the answers to disk
+1. Log in. The addon looks up each item. (To do that at any other time, type `/merch appraise`)
+2. Log out (or type `/reload`) so that the WoW client saves the answers to disk
 3. Run `wow`, which learns the prices. It then writes a new list of whatever is still unknown.
 
 To see the answers, run `wowctl appraisals`.
