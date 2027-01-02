@@ -2,15 +2,16 @@
 --
 -- The vendor price of gear depends on its item level, and the AH also groups gear by the suffix
 -- in its name, like "of the Quickblade". The 'wow' app knows the item level, but not the suffix.
--- So, search by name. The results have every level and suffix, each with its lowest price.
+-- So, use the search that the AH 'Sell' tab uses. It finds every level and suffix of an item.
+-- Unlike a search by name, it does not change what the player sees in the AH window.
 
 local TICK = 0.1          -- Seconds between checks for whether the AH is ready
 local GIVE_UP_AFTER = 100 -- Number of ticks to wait for the results of a search
 
 local FavoritesCreated = {} -- By item level, etc. so that there is only one of each
+local ItemIDs = {}          -- Each item to search for
+local ItemIDsIndex = 0      -- The item we most recently searched for
 local MaxPrices = {}        -- The most to pay, by item ID and level
-local Names = {}            -- Each name to search for
-local NamesIndex = 1
 local NoReply = 0           -- Number of searches that the AH did not reply to
 local Scan = nil            -- The current scan, or nil if there is none
 local Waiting = false       -- True if a search has been sent, but there are no results yet
@@ -23,52 +24,45 @@ end
 
 -- Load gets the list of gear to look for on this realm
 local function Load()
+    ItemIDs = {}
+    ItemIDsIndex = 0
     MaxPrices = {}
-    Names = {}
-    NamesIndex = 1
     NoReply = 0
     Waiting = false
 
     local gear = ArbitrageCache.Gear and ArbitrageCache.Gear[GetRealmName()] or {}
     local seen = {}
     for _, item in ipairs(gear) do
-        local itemID, itemLevel, maxPrice, name = unpack(item)
+        local itemID, itemLevel, maxPrice = unpack(item)
         MaxPrices[Key(itemID, itemLevel)] = maxPrice
-        if not seen[name] then
-            seen[name] = true
-            table.insert(Names, name)
+        if not seen[itemID] then
+            seen[itemID] = true
+            table.insert(ItemIDs, itemID)
         end
     end
 end
 
--- Send searches the AH for a name
-local function Send(name)
-    C_AuctionHouse.SendBrowseQuery({
-        searchString = name,
-        sorts = {
-            {sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false},
-            {sortOrder = Enum.AuctionHouseSortOrder.Name, reverseSort = false},
-        },
-        -- There are no results at all unless there is a filter
-        filters = {
-            Enum.AuctionHouseFilter.PoorQuality,
-            Enum.AuctionHouseFilter.CommonQuality,
-            Enum.AuctionHouseFilter.UncommonQuality,
-            Enum.AuctionHouseFilter.RareQuality,
-            Enum.AuctionHouseFilter.EpicQuality,
-        },
-    })
+-- Send searches the AH for every version of an item
+local function Send(itemID)
+    local sorts = {
+        {sortOrder = Enum.AuctionHouseSortOrder.Buyout, reverseSort = false},
+    }
+    C_AuctionHouse.SendSellSearchQuery(C_AuctionHouse.MakeItemKey(itemID), sorts, false)
 end
 
 -- CheckResults adds each bargain in the search results to the favorites
-local function CheckResults()
-    for _, result in ipairs(C_AuctionHouse.GetBrowseResults()) do
-        local itemKey = result.itemKey
-        local key = Key(itemKey.itemID, itemKey.itemLevel)
-        local maxPrice = MaxPrices[key]
-        if maxPrice ~= nil and result.minPrice > 0 and result.minPrice <= maxPrice then
-            C_AuctionHouse.SetFavoriteItem(itemKey, true)
-            FavoritesCreated[key..":"..itemKey.itemSuffix] = itemKey
+local function CheckResults(searchKey)
+    for i = 1, C_AuctionHouse.GetNumItemSearchResults(searchKey) do
+        local result = C_AuctionHouse.GetItemSearchResultInfo(searchKey, i)
+        -- There is no buyout amount if the auction only takes bids
+        if result ~= nil and result.buyoutAmount ~= nil and result.buyoutAmount > 0 then
+            local itemKey = result.itemKey
+            local key = Key(itemKey.itemID, itemKey.itemLevel)
+            local maxPrice = MaxPrices[key]
+            if maxPrice ~= nil and result.buyoutAmount <= maxPrice then
+                C_AuctionHouse.SetFavoriteItem(itemKey, true)
+                FavoritesCreated[key..":"..itemKey.itemSuffix] = itemKey
+            end
         end
     end
 end
@@ -99,14 +93,14 @@ local function Next(scan)
             NoReply = NoReply + 1
             Waiting = false
         end
-    elseif NamesIndex > #Names then
+    elseif ItemIDsIndex >= #ItemIDs then
         Finish()
         return
     elseif C_AuctionHouse.IsThrottledMessageSystemReady() then
         Waiting = true
         WaitingTicks = 0
-        NamesIndex = NamesIndex + 1
-        Send(Names[NamesIndex - 1])
+        ItemIDsIndex = ItemIDsIndex + 1
+        Send(ItemIDs[ItemIDsIndex])
     end
 
     C_Timer.After(TICK, function() Next(scan) end)
@@ -123,25 +117,29 @@ local function Start(onDone)
     RemoveFavorites()
     Load()
 
-    if #Names == 0 then
+    if #ItemIDs == 0 then
         MerchUtil.PrettyPrint("No gear to look for on", GetRealmName())
         Scan = nil
         onDone()
         return
     end
 
-    MerchUtil.PrettyPrint("Scanning for gear:", #Names, "names...")
+    MerchUtil.PrettyPrint("Scanning for gear:", #ItemIDs, "items...")
     Scan = {onDone = onDone}
     Next(Scan)
 end
 
 -- Dispatch an incoming event
-local function OnEvent(self, event)
-    if event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then
-        if Scan ~= nil then
-            CheckResults()
-            Waiting = false
+local function OnEvent(self, event, itemKey)
+    if event == "ITEM_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_ADDED" then
+        if Scan == nil or not Waiting or itemKey.itemID ~= ItemIDs[ItemIDsIndex] then
+            -- These are not the results we are waiting for
+            return
         end
+        CheckResults(itemKey)
+        WaitingTicks = 0
+        -- If there are more results then wait for those, too
+        Waiting = not C_AuctionHouse.HasFullItemSearchResults(itemKey) and not C_AuctionHouse.RequestMoreItemSearchResults(itemKey)
     elseif event == "AUCTION_HOUSE_CLOSED" then
         Scan = nil
         RemoveFavorites()
@@ -152,14 +150,15 @@ end
 local function Status()
     MerchUtil.PrettyPrint("AHGear")
     MerchUtil.PrettyPrint("  Scanning: ", Scan ~= nil)
-    MerchUtil.PrettyPrint("  Names searched: ", NamesIndex - 1, "/", #Names)
+    MerchUtil.PrettyPrint("  Items searched: ", ItemIDsIndex, "/", #ItemIDs)
     MerchUtil.PrettyPrint("  No reply: ", NoReply)
 end
 
 local AHGearFrame = CreateFrame("Frame", "AHGear", UIParent)
 AHGearFrame:Hide()
 AHGearFrame:SetScript("OnEvent", OnEvent)
-AHGearFrame:RegisterEvent("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+AHGearFrame:RegisterEvent("ITEM_SEARCH_RESULTS_UPDATED")
+AHGearFrame:RegisterEvent("ITEM_SEARCH_RESULTS_ADDED")
 AHGearFrame:RegisterEvent("AUCTION_HOUSE_CLOSED")
 
 AHGear = {
