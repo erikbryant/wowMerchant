@@ -32,7 +32,7 @@ local function Gear()
     return ArbitrageCache.Gear[GetRealmName()] or {}
 end
 
--- Defaults returns everything to scan for: {item ID, item level}, and maybe the most to pay
+-- Defaults returns everything to scan for: {item ID, item level}, and maybe the vendor price
 local function Defaults()
     local itemIDs = {}
     for _, item in ipairs(Plain()) do
@@ -46,26 +46,15 @@ local function Defaults()
     return itemIDs
 end
 
--- MaxPrice returns the most to pay for an item and still make a profit, or nil if not known
-local function MaxPrice(itemKey)
+-- VendorPrice returns what a vendor will pay for an item, or 0 if not known
+local function VendorPrice(itemKey)
     for _, item in ipairs(Gear()) do
         if item[1] == itemKey.itemID and item[2] == itemKey.itemLevel then
             return item[3]
         end
     end
 
-    local vendorSellPrice = PriceCache.VendorSellPrice(itemKey.itemID)
-    if vendorSellPrice > 0 then
-        return vendorSellPrice - 1
-    end
-
-    return nil
-end
-
--- IsBargain returns true if a vendor will pay more than this for the item
-local function IsBargain(itemKey, buyout)
-    local maxPrice = MaxPrice(itemKey)
-    return maxPrice ~= nil and buyout <= maxPrice
+    return PriceCache.VendorSellPrice(itemKey.itemID)
 end
 
 -- Return the next list of itemIDs to scan for
@@ -181,7 +170,7 @@ local function OnEvent(self, event, item)
 --         if result ~= nil then
 --             MerchUtil.PrettyPrint(item.itemID, item.itemLevel)
 --         end
-        if result ~= nil and result.buyoutAmount ~= nil and result.buyoutAmount > 0 and IsBargain(item, result.buyoutAmount) then
+        if result ~= nil and result.buyoutAmount ~= nil and result.buyoutAmount > 0 and result.buyoutAmount < VendorPrice(item) then
             C_AuctionHouse.SetFavoriteItem(item, true)
             table.insert(FavoritesCreated, item)
         end
@@ -207,7 +196,7 @@ AHQueryFrame:RegisterEvent("ITEM_SEARCH_RESULTS_UPDATED")
 
 AHQuery = {
     Arbitrage = Arbitrage,
-    MaxPrice = MaxPrice,
     Send = Send,
     Status = Status,
+    VendorPrice = VendorPrice,
 }

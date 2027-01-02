@@ -21,32 +21,32 @@ local function Unfavorite()
     end
 end
 
-local MaxPriceText = nil
+local VendorPriceText = nil
 
--- When the item buy frame opens, show the most to pay for the item. There might be several for
--- sale, and only some of them a bargain.
-local function ShowMaxPrice()
-    if MaxPriceText ~= nil then
+-- When the item buy frame opens, show what a vendor will pay for the item. There might be
+-- several for sale, and only some of them a bargain.
+local function ShowVendorPrice()
+    if VendorPriceText ~= nil then
         -- Already set up
         return
     end
 
     local buyFrame = AuctionHouseFrame.ItemBuyFrame
-    MaxPriceText = buyFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    MaxPriceText:SetPoint("LEFT", buyFrame.BackButton, "RIGHT", 20, 0)
+    VendorPriceText = buyFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    VendorPriceText:SetPoint("LEFT", buyFrame.BackButton, "RIGHT", 20, 0)
 
     hooksecurefunc(buyFrame, "SetItemKey", function(_, itemKey)
-        local maxPrice = itemKey and AHQuery.MaxPrice(itemKey)
-        if maxPrice then
-            MaxPriceText:SetText("Buy if "..GetMoneyString(maxPrice).." or less")
+        local vendorPrice = itemKey and AHQuery.VendorPrice(itemKey) or 0
+        if vendorPrice > 0 then
+            VendorPriceText:SetText("Vendor pays "..GetMoneyString(vendorPrice))
         else
-            MaxPriceText:SetText("")
+            VendorPriceText:SetText("")
         end
     end)
 end
 
 AHPatches = {
     SetMinBuy = SetMinBuy,
-    ShowMaxPrice = ShowMaxPrice,
+    ShowVendorPrice = ShowVendorPrice,
     Unfavorite = Unfavorite,
 }

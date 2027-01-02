@@ -95,7 +95,7 @@ local function OnEvent(self, event)
         CancelTimers()
         Timers[#Timers+1] = C_Timer.NewTicker(1, AHPatches.SetMinBuy)
         Timers[#Timers+1] = C_Timer.NewTicker(1, AHPatches.Unfavorite)
-        Timers[#Timers+1] = C_Timer.NewTicker(1, AHPatches.ShowMaxPrice)
+        Timers[#Timers+1] = C_Timer.NewTicker(1, AHPatches.ShowVendorPrice)
     elseif event == "AUCTION_HOUSE_CLOSED" then
         AHArbitrage.Scan = ScanClosed
         CancelTimers()
