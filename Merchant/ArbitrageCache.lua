@@ -1,4 +1,0 @@
-ArbitrageCache = {
-  ItemIDs = {
-  },
-}
