@@ -1,10 +1,11 @@
 -- Appraise asks the WoW client for the vendor price of each item in UnknownItems, and
--- records the answers. The client writes the answers to disk at logout or /reload, where
--- 'wowctl appraisals' can read them.
+-- records the answers. The client writes the answers to disk at logout or /reload. The 'wow'
+-- app reads them from there the next time it runs, and keeps its own copy.
 
-local BATCH_SIZE = 50      -- Number of items to look up at a time
+local BATCH_SIZE = 200     -- Number of items to look up at a time
 local BATCH_DELAY = 0.1    -- Seconds between batches, so the UI does not freeze
 local GIVE_UP_AFTER = 15   -- Seconds without any new answers
+local PROGRESS_EVERY = 10000 -- Number of answers between progress messages
 
 local Running = false
 local Done = 0
@@ -23,6 +24,9 @@ local function Record(itemString)
     end
 
     Done = Done + 1
+    if Done % PROGRESS_EVERY == 0 and Done < #UnknownItems then
+        MerchUtil.PrettyPrint("  ...", Done, "of", #UnknownItems)
+    end
 end
 
 -- LookUp starts the lookup of an item. The client might have to ask the server for it.
@@ -48,7 +52,7 @@ end
 local function Finish()
     Running = false
     MerchUtil.PrettyPrint("Appraised", Done - NoAnswer, "of", #UnknownItems, "items.", "No answer:", NoAnswer, " Timed out:", #UnknownItems - Done)
-    MerchUtil.PrettyPrint("Type /reload (or log out) to save the results, then run 'wowctl appraisals'.")
+    MerchUtil.PrettyPrint("Type /reload (or log out) to save the results, then run 'wow'.")
 end
 
 -- WaitUntilDone checks once per second for the last answer. Some items might never load.
@@ -77,8 +81,9 @@ local function Run()
         return
     end
 
-    -- The client loads any earlier answers from disk
-    MerchantAppraisals = MerchantAppraisals or {}
+    -- Start over each time. The 'wow' app already has any earlier answers, and the client
+    -- cannot load a table that grows without limit.
+    MerchantAppraisals = {}
 
     Running = true
     Done = 0

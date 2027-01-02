@@ -5,11 +5,12 @@ CACHE_PRICE=PriceCache.lua
 CACHE_ARBITRAGE=ArbitrageCache.lua
 CACHE_UNKNOWN=UnknownItems.lua
 
-uninstall:
-	rm -rf $(WOW)/$(ADDON)
-
+# The first target is what runs if you type 'make' without a target
 install: uninstall
 	cp -R $(ADDON) $(WOW)
+
+uninstall:
+	rm -rf $(WOW)/$(ADDON)
 
 $(ADDON)/$(CACHE_PRICE): $(CACHE)/$(CACHE_PRICE)
 	cp $(CACHE)/$(CACHE_PRICE) $(ADDON)

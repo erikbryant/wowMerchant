@@ -27,7 +27,9 @@ This lists the exact versions of weapons and armor for which the 'wow' app needs
 
 1. Type `/merch appraise`
 2. Type `/reload` (or log out) so that the WoW client saves the answers to disk
-3. Run `wowctl appraisals` to see the answers
+3. Run `wow`, which learns the prices. It then writes a new list of whatever is still unknown.
+
+To see the answers, run `wowctl appraisals`.
 
 ## Single Threaded
 
