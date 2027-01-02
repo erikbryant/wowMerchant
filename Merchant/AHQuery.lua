@@ -63,7 +63,7 @@ local function ArbitrageHelper()
         MerchUtil.PrettyPrint("...done scanning for item arbitrages")
         Scanning = false
         ItemIDs = DefaultsOrFavorites()
-        ShowFavorites()
+        AHGear.Start(ShowFavorites)
         return
     end
 

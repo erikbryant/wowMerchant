@@ -21,6 +21,13 @@ This holds precomputed information about items of interest. Any items that would
 It also holds a list of cosmetic items. This is for the auto-selling function. Do not auto-sell cosmetics!
 
 
+## ArbitrageCache.lua
+
+This lists what the 'wow' app found in its most recent scan. When the auction house opens, the addon checks whether each item is still a bargain and adds the ones that are to the favorites. Closing the auction house removes them.
+
+* `ItemIDs` has the items whose vendor price does not depend on the version. The addon looks for these on every realm.
+* `Gear` has the weapons, armor, and gems, by realm. The addon looks for only the ones on the current realm.
+
 ## UnknownItems.lua
 
 This lists the exact versions of weapons and armor for which the 'wow' app needs to know the vendor price. To look them up:
