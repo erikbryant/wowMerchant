@@ -21,7 +21,32 @@ local function Unfavorite()
     end
 end
 
+local MaxPriceText = nil
+
+-- When the item buy frame opens, show the most to pay for the item. There might be several for
+-- sale, and only some of them a bargain.
+local function ShowMaxPrice()
+    if MaxPriceText ~= nil then
+        -- Already set up
+        return
+    end
+
+    local buyFrame = AuctionHouseFrame.ItemBuyFrame
+    MaxPriceText = buyFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    MaxPriceText:SetPoint("LEFT", buyFrame.BackButton, "RIGHT", 20, 0)
+
+    hooksecurefunc(buyFrame, "SetItemKey", function(_, itemKey)
+        local maxPrice = itemKey and AHQuery.MaxPrice(itemKey)
+        if maxPrice then
+            MaxPriceText:SetText("Buy if "..GetMoneyString(maxPrice).." or less")
+        else
+            MaxPriceText:SetText("")
+        end
+    end)
+end
+
 AHPatches = {
     SetMinBuy = SetMinBuy,
+    ShowMaxPrice = ShowMaxPrice,
     Unfavorite = Unfavorite,
 }

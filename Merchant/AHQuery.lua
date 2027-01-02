@@ -46,14 +46,26 @@ local function Defaults()
     return itemIDs
 end
 
--- IsBargain returns true if a vendor will pay more than this for the item
-local function IsBargain(itemKey, buyout)
+-- MaxPrice returns the most to pay for an item and still make a profit, or nil if not known
+local function MaxPrice(itemKey)
     for _, item in ipairs(Gear()) do
         if item[1] == itemKey.itemID and item[2] == itemKey.itemLevel then
-            return buyout <= item[3]
+            return item[3]
         end
     end
-    return buyout < PriceCache.VendorSellPrice(itemKey.itemID)
+
+    local vendorSellPrice = PriceCache.VendorSellPrice(itemKey.itemID)
+    if vendorSellPrice > 0 then
+        return vendorSellPrice - 1
+    end
+
+    return nil
+end
+
+-- IsBargain returns true if a vendor will pay more than this for the item
+local function IsBargain(itemKey, buyout)
+    local maxPrice = MaxPrice(itemKey)
+    return maxPrice ~= nil and buyout <= maxPrice
 end
 
 -- Return the next list of itemIDs to scan for
@@ -195,6 +207,7 @@ AHQueryFrame:RegisterEvent("ITEM_SEARCH_RESULTS_UPDATED")
 
 AHQuery = {
     Arbitrage = Arbitrage,
+    MaxPrice = MaxPrice,
     Send = Send,
     Status = Status,
 }
