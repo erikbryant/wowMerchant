@@ -22,15 +22,20 @@ local function RemoveFavorites()
     FavoritesCreated = {}
 end
 
+-- Plain returns the items to look for on this realm whose vendor price does not vary
+local function Plain()
+    return ArbitrageCache.ItemIDs[GetRealmName()] or {}
+end
+
 -- Gear returns the weapons, armor, and gems to look for on this realm
 local function Gear()
-    return ArbitrageCache.Gear and ArbitrageCache.Gear[GetRealmName()] or {}
+    return ArbitrageCache.Gear[GetRealmName()] or {}
 end
 
 -- Defaults returns everything to scan for: {item ID, item level}, and maybe the most to pay
 local function Defaults()
     local itemIDs = {}
-    for _, item in ipairs(ArbitrageCache.ItemIDs) do
+    for _, item in ipairs(Plain()) do
         table.insert(itemIDs, item)
     end
     for _, item in ipairs(Gear()) do
@@ -176,7 +181,7 @@ local function Status()
     MerchUtil.PrettyPrint("AHQuery")
     MerchUtil.PrettyPrint("  AHOpen: ", AHOpen)
     MerchUtil.PrettyPrint("  Scanning: ", Scanning)
-    MerchUtil.PrettyPrint("  #ArbitrageCache.ItemIDs: ", #ArbitrageCache.ItemIDs)
+    MerchUtil.PrettyPrint("  #Plain: ", #Plain(), " #Gear: ", #Gear())
     MerchUtil.PrettyPrint("  ItemIDsIndex: ", ItemIDsIndex, "/", #ItemIDs)
     MerchUtil.PrettyPrint("  #FavoritesCreated: ", #FavoritesCreated)
 end

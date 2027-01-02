@@ -25,8 +25,10 @@ It also holds a list of cosmetic items. This is for the auto-selling function. D
 
 This lists what the 'wow' app found in its most recent scan. When the auction house opens, the addon checks whether each item is still a bargain and adds the ones that are to the favorites. Closing the auction house removes them.
 
-* `ItemIDs` has the items whose vendor price does not depend on the version. The addon looks for these on every realm.
-* `Gear` has the weapons, armor, and gems, by realm. The addon looks for only the ones on the current realm.
+Both lists are by realm. The addon looks for only what was for sale on the current realm.
+
+* `ItemIDs` has the items whose vendor price does not depend on the version.
+* `Gear` has the weapons, armor, and gems.
 
 ## UnknownItems.lua
 
