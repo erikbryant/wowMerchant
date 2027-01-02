@@ -18,7 +18,7 @@ $(ADDON)/$(CACHE_PRICE): $(CACHE)/$(CACHE_PRICE)
 
 $(ADDON)/$(CACHE_ARBITRAGE): $(CACHE)/$(CACHE_ARBITRAGE)
 	cp $(CACHE)/$(CACHE_ARBITRAGE) $(ADDON)
-	git --no-pager diff $@
+	cat $@
 
 # This changes completely on each run, so do not show the differences
 $(ADDON)/$(CACHE_UNKNOWN): $(CACHE)/$(CACHE_UNKNOWN)
