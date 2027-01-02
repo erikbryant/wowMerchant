@@ -21,6 +21,14 @@ This holds precomputed information about items of interest. Any items that would
 It also holds a list of cosmetic items. This is for the auto-selling function. Do not auto-sell cosmetics!
 
 
+## UnknownItems.lua
+
+This lists the exact versions of weapons and armor for which the 'wow' app needs to know the vendor price. To look them up:
+
+1. Type `/merch appraise`
+2. Type `/reload` (or log out) so that the WoW client saves the answers to disk
+3. Run `wowctl appraisals` to see the answers
+
 ## Single Threaded
 
 The WoW UI is single threaded. We can create callbacks and have those

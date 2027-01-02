@@ -3,7 +3,7 @@
 ## Title: Merchant
 ## Notes: Convenience features for buying and selling items
 ## Author: Erik Bryant (erikbryantology@gmail.com)
-## SavedVariables:
+## SavedVariables: MerchantAppraisals
 
 MerchGlobal.lua
 MerchUtil.lua
@@ -16,6 +16,8 @@ Selling.lua
 AHQuery.lua
 ArbitrageCache.lua
 PriceCache.lua
+UnknownItems.lua
+Appraise.lua
 AHPatches.lua
 AHArbitrage.lua
 Merchant.lua

@@ -12,6 +12,7 @@ local function SlashUsage()
     MerchUtil.PrettyPrint("  scan                   - start an AH commodities scan")
     MerchUtil.PrettyPrint("  arbitrage             - start an AH arbitrage scan")
     MerchUtil.PrettyPrint("  validate              - validate the price cache")
+    MerchUtil.PrettyPrint("  appraise             - look up the vendor price of unknown items")
 end
 
 -- SlashHandler processes the slash command the player typed
@@ -35,6 +36,8 @@ local function SlashHandler(msg, ...)
     elseif msg == "validate" then
         MerchUtil.PrettyPrint("Validating price cache...")
         PriceCache.ValidatePriceCache()
+    elseif msg == "appraise" then
+        Appraise.Run()
     else
         if msg ~= "" then
             MerchUtil.PrettyPrint("Unknown slash command:", msg)
