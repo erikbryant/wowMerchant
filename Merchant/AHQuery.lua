@@ -3,6 +3,9 @@ local FavoritesCreated = {}
 local ItemIDs = {}
 local ItemIDsIndex = 1
 local Scanning = false
+local Tries = 0 -- Number of times we have searched for the current item
+
+local MAX_TRIES = 50 -- Skip an item if the AH does not reply to this many searches
 
 -- Display the favorites dialog
 local function ShowFavorites()
@@ -19,16 +22,45 @@ local function RemoveFavorites()
     FavoritesCreated = {}
 end
 
+-- Gear returns the weapons, armor, and gems to look for on this realm
+local function Gear()
+    return ArbitrageCache.Gear and ArbitrageCache.Gear[GetRealmName()] or {}
+end
+
+-- Defaults returns everything to scan for: {item ID, item level}, and maybe the most to pay
+local function Defaults()
+    local itemIDs = {}
+    for _, item in ipairs(ArbitrageCache.ItemIDs) do
+        table.insert(itemIDs, item)
+    end
+    for _, item in ipairs(Gear()) do
+        table.insert(itemIDs, item)
+        -- The AH ignores searches for items that are not loaded, so start loading this one
+        C_AuctionHouse.GetItemKeyInfo(C_AuctionHouse.MakeItemKey(item[1]))
+    end
+    return itemIDs
+end
+
+-- IsBargain returns true if a vendor will pay more than this for the item
+local function IsBargain(itemKey, buyout)
+    for _, item in ipairs(Gear()) do
+        if item[1] == itemKey.itemID and item[2] == itemKey.itemLevel then
+            return buyout <= item[3]
+        end
+    end
+    return buyout < PriceCache.VendorSellPrice(itemKey.itemID)
+end
+
 -- Return the next list of itemIDs to scan for
 local function DefaultsOrFavorites()
     ItemIDsIndex = 1
 
     if #ItemIDs == 0 then
-        return ArbitrageCache.ItemIDs
+        return Defaults()
     end
 
     if #FavoritesCreated == 0 then
-        return ArbitrageCache.ItemIDs
+        return Defaults()
     end
 
     local itemIDs = {}
@@ -63,7 +95,16 @@ local function ArbitrageHelper()
         MerchUtil.PrettyPrint("...done scanning for item arbitrages")
         Scanning = false
         ItemIDs = DefaultsOrFavorites()
-        AHGear.Start(ShowFavorites)
+        ShowFavorites()
+        return
+    end
+
+    Tries = Tries + 1
+    if Tries > MAX_TRIES then
+        MerchUtil.PrettyPrint("  no reply for:", ItemIDs[ItemIDsIndex][1])
+        ItemIDsIndex = ItemIDsIndex + 1
+        Tries = 0
+        C_Timer.After(0.1, ArbitrageHelper)
         return
     end
 
@@ -83,8 +124,9 @@ local function Arbitrage()
 
     MerchUtil.PrettyPrint("Scanning for item arbitrages...")
     ItemIDsIndex = 1
+    Tries = 0
     if #ItemIDs == 0 then
-        ItemIDs = ArbitrageCache.ItemIDs
+        ItemIDs = Defaults()
     end
     RemoveFavorites()
     Scanning = true
@@ -115,13 +157,14 @@ local function OnEvent(self, event, item)
             return
         end
         ItemIDsIndex = ItemIDsIndex + 1
+        Tries = 0
 
         -- Results are sorted by price (lowest first) so we only need to check the first result
         local result = C_AuctionHouse.GetItemSearchResultInfo(item, 1)
 --         if result ~= nil then
 --             MerchUtil.PrettyPrint(item.itemID, item.itemLevel)
 --         end
-        if result ~= nil and result.buyoutAmount ~= nil and result.buyoutAmount > 0 and result.buyoutAmount < PriceCache.VendorSellPrice(item.itemID) then
+        if result ~= nil and result.buyoutAmount ~= nil and result.buyoutAmount > 0 and IsBargain(item, result.buyoutAmount) then
             C_AuctionHouse.SetFavoriteItem(item, true)
             table.insert(FavoritesCreated, item)
         end

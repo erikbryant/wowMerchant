@@ -27,7 +27,6 @@ local function SlashHandler(msg, ...)
     elseif msg == "status" then
         AHArbitrage.Status()
         AHQuery.Status()
-        AHGear.Status()
     elseif msg == "scan" then
         MerchUtil.PrettyPrint("Validating price cache...")
         PriceCache.ValidatePriceCache()
