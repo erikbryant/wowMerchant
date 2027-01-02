@@ -4,18 +4,22 @@
 -- in its name, like "of the Quickblade". The 'wow' app knows the item level, but not the suffix.
 -- So, use the search that the AH 'Sell' tab uses. It finds every level and suffix of an item.
 -- Unlike a search by name, it does not change what the player sees in the AH window.
+--
+-- The client ignores a search for an item that it has not loaded yet, and sometimes a search is
+-- lost. So, load each item before searching for it, and repeat any search that has no reply.
 
 local TICK = 0.1          -- Seconds between checks for whether the AH is ready
-local GIVE_UP_AFTER = 100 -- Number of ticks to wait for the results of a search
+local RESEND_AFTER = 20   -- Number of ticks to wait for a reply before repeating a search
+local GIVE_UP_AFTER = 100 -- Number of ticks to spend on an item
 
 local FavoritesCreated = {} -- By item level, etc. so that there is only one of each
 local ItemIDs = {}          -- Each item to search for
-local ItemIDsIndex = 0      -- The item we most recently searched for
+local ItemIDsIndex = 1      -- The item we are searching for
 local MaxPrices = {}        -- The most to pay, by item ID and level
 local NoReply = 0           -- Number of searches that the AH did not reply to
 local Scan = nil            -- The current scan, or nil if there is none
-local Waiting = false       -- True if a search has been sent, but there are no results yet
-local WaitingTicks = 0
+local SentTicks = nil       -- Number of ticks since the search was sent, or nil if it was not
+local Ticks = 0             -- Number of ticks spent on this item
 
 -- Key returns what the 'wow' app and the AH both know about an item
 local function Key(itemID, itemLevel)
@@ -25,10 +29,11 @@ end
 -- Load gets the list of gear to look for on this realm
 local function Load()
     ItemIDs = {}
-    ItemIDsIndex = 0
+    ItemIDsIndex = 1
     MaxPrices = {}
     NoReply = 0
-    Waiting = false
+    SentTicks = nil
+    Ticks = 0
 
     local gear = ArbitrageCache.Gear and ArbitrageCache.Gear[GetRealmName()] or {}
     local seen = {}
@@ -38,16 +43,25 @@ local function Load()
         if not seen[itemID] then
             seen[itemID] = true
             table.insert(ItemIDs, itemID)
+            -- Start loading the item, so that it is ready when we get to it
+            C_AuctionHouse.GetItemKeyInfo(C_AuctionHouse.MakeItemKey(itemID))
         end
     end
 end
 
 -- Send searches the AH for every version of an item
-local function Send(itemID)
+local function Send(itemKey)
     local sorts = {
         {sortOrder = Enum.AuctionHouseSortOrder.Buyout, reverseSort = false},
     }
-    C_AuctionHouse.SendSellSearchQuery(C_AuctionHouse.MakeItemKey(itemID), sorts, false)
+    C_AuctionHouse.SendSellSearchQuery(itemKey, sorts, false)
+end
+
+-- NextItem moves on to the next item
+local function NextItem()
+    ItemIDsIndex = ItemIDsIndex + 1
+    SentTicks = nil
+    Ticks = 0
 end
 
 -- CheckResults adds each bargain in the search results to the favorites
@@ -80,27 +94,32 @@ local function Finish()
     onDone()
 end
 
--- Next waits for the previous search to be done, then sends the next one
+-- Next does whatever can be done now to search for the current item, then schedules itself again
 local function Next(scan)
     if scan ~= Scan then
         -- The AH closed, or there is a newer scan
         return
     end
 
-    if Waiting then
-        WaitingTicks = WaitingTicks + 1
-        if WaitingTicks >= GIVE_UP_AFTER then
-            NoReply = NoReply + 1
-            Waiting = false
-        end
-    elseif ItemIDsIndex >= #ItemIDs then
+    if ItemIDsIndex > #ItemIDs then
         Finish()
         return
+    end
+
+    local itemKey = C_AuctionHouse.MakeItemKey(ItemIDs[ItemIDsIndex])
+    local isLoaded = C_AuctionHouse.GetItemKeyInfo(itemKey) ~= nil
+
+    if Ticks >= GIVE_UP_AFTER then
+        NoReply = NoReply + 1
+        NextItem()
+    elseif not isLoaded then
+        Ticks = Ticks + 1
+    elseif SentTicks ~= nil and SentTicks < RESEND_AFTER then
+        Ticks = Ticks + 1
+        SentTicks = SentTicks + 1
     elseif C_AuctionHouse.IsThrottledMessageSystemReady() then
-        Waiting = true
-        WaitingTicks = 0
-        ItemIDsIndex = ItemIDsIndex + 1
-        Send(ItemIDs[ItemIDsIndex])
+        SentTicks = 0
+        Send(itemKey)
     end
 
     C_Timer.After(TICK, function() Next(scan) end)
@@ -129,17 +148,29 @@ local function Start(onDone)
     Next(Scan)
 end
 
+-- OnResults handles the reply to a search
+local function OnResults(itemKey)
+    if Scan == nil or SentTicks == nil or itemKey.itemID ~= ItemIDs[ItemIDsIndex] then
+        -- This is not the reply we are waiting for
+        return
+    end
+
+    CheckResults(itemKey)
+
+    if C_AuctionHouse.HasSearchResults(itemKey) and C_AuctionHouse.HasFullItemSearchResults(itemKey) then
+        NextItem()
+    elseif C_AuctionHouse.GetNumItemSearchResults(itemKey) > 0 then
+        -- There are more results
+        SentTicks = 0
+        C_AuctionHouse.RequestMoreItemSearchResults(itemKey)
+    end
+    -- Otherwise the client does not really have the results. Next will repeat the search.
+end
+
 -- Dispatch an incoming event
-local function OnEvent(self, event, itemKey)
+local function OnEvent(self, event, ...)
     if event == "ITEM_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_ADDED" then
-        if Scan == nil or not Waiting or itemKey.itemID ~= ItemIDs[ItemIDsIndex] then
-            -- These are not the results we are waiting for
-            return
-        end
-        CheckResults(itemKey)
-        WaitingTicks = 0
-        -- If there are more results then wait for those, too
-        Waiting = not C_AuctionHouse.HasFullItemSearchResults(itemKey) and not C_AuctionHouse.RequestMoreItemSearchResults(itemKey)
+        OnResults(...)
     elseif event == "AUCTION_HOUSE_CLOSED" then
         Scan = nil
         RemoveFavorites()
@@ -150,7 +181,7 @@ end
 local function Status()
     MerchUtil.PrettyPrint("AHGear")
     MerchUtil.PrettyPrint("  Scanning: ", Scan ~= nil)
-    MerchUtil.PrettyPrint("  Items searched: ", ItemIDsIndex, "/", #ItemIDs)
+    MerchUtil.PrettyPrint("  Items searched: ", ItemIDsIndex - 1, "/", #ItemIDs)
     MerchUtil.PrettyPrint("  No reply: ", NoReply)
 end
 
